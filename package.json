@@ -1,0 +1,376 @@
+// ============================================================
+// Componente 12: FacturaTicket
+// Archivo: src/components/transacciones/FacturaTicket.jsx
+// Descripción: Vista del ticket/factura del servicio.
+// Se puede imprimir directamente desde el navegador.
+// Responde al requerimiento funcional RF-02: Generación de Tickets.
+// ============================================================
+import { useRef } from 'react';
+import { FaPrint } from 'react-icons/fa';
+
+/**
+ * FacturaTicket: componente de solo presentación.
+ * Recibe todos los datos del servicio por props.
+ * @param {Object} factura - datos del servicio y la factura
+ * @param {Function} onCerrar - callback para cerrar el modal
+ */
+export function FacturaTicket({ factura, onCerrar }) {
+  // useRef para la función de impresión
+  const ticketRef = useRef(null);
+
+  /**
+   * imprimirTicket: abre el diálogo de impresión del navegador
+   */
+  const imprimirTicket = () => {
+    const contenido = ticketRef.current.innerHTML;
+    const ventana   = window.open('', '_blank');
+    ventana.document.write(`
+      <html><head>
+        <title>Ticket – ${factura.NombreServicio}</title>
+        <style>
+          body { font-family: 'Courier New', monospace; padding: 20px; }
+          .ticket-fila { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+          .ticket-total { border-top: 1px dashed #000; margin-top: 10px; padding-top: 10px; font-weight: bold; font-size: 15px; display: flex; justify-content: space-between; }
+          h2, p { text-align: center; margin: 4px 0; }
+          hr { border: none; border-top: 1px dashed #000; }
+        </style>
+      </head><body>${contenido}</body></html>
+    `);
+    ventana.document.close();
+    ventana.print();
+  };
+
+  if (!factura) return null;
+
+  // Formatear moneda COP
+  const formatCOP = (v) =>
+    new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(v);
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0,
+      background: 'rgba(0,0,0,0.5)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      zIndex: 1000, padding: 20,
+    }}>
+      <div style={{ background: '#fff', borderRadius: 16, padding: 24, maxWidth: 420, width: '100%', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+        {/* Ticket imprimible */}
+        <div ref={ticketRef} className="ticket">
+          <div className="ticket-header">
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800 }}>Multiservicios La Primavera</h2>
+            <p style={{ fontSize: '0.8rem', color: '#555' }}>Lavadero de Autos</p>
+            <p style={{ fontSize: '0.75rem' }}>NIT: 000.000.000-0</p>
+            <hr style={{ border: 'none', borderTop: '1px dashed #ccc', margin: '8px 0' }} />
+            <p style={{ fontSize: '0.8rem' }}>
+              {factura.Fecha} – {factura.Hora}
+            </p>
+          </div>
+
+          <div className="ticket-fila"><span>Cliente:</span><span>{factura.NombreCliente || '—'}</span></div>
+          <div className="ticket-fila"><span>Placa:</span><span>{factura.PlacaVehiculo}</span></div>
+          <div className="ticket-fila"><span>Vehículo:</span><span>{factura.TipoVehiculo}</span></div>
+          <div className="ticket-fila"><span>Servicio:</span><span>{factura.NombreServicio}</span></div>
+          <div className="ticket-fila"><span>Lavador:</span><span>{factura.NombreLavador || '—'}</span></div>
+
+          <div className="ticket-total">
+            <span>TOTAL:</span>
+            <span>{formatCOP(factura.ValorServicio || factura.ValorTotal)}</span>
+          </div>
+
+          <p style={{ textAlign: 'center', fontSize: '0.72rem', color: '#888', marginTop: 12 }}>
+            ¡Gracias por su preferencia!
+          </p>
+        </div>
+
+        {/* Botones */}
+        <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'center' }}>
+          <button className="btn-primavera" onClick={imprimirTicket}>
+            <FaPrint /> Imprimir
+          </button>
+          <button className="btn-peligro" onClick={onCerrar}>Cerrar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Componente 10 y 11: TransaccionForm + TransaccionList
+// Archivo: src/components/transacciones/TransaccionList.jsx
+// ============================================================
+import { useState, useEffect } from 'react';
+import { transaccionService, clienteService, lavadorService } from '../../services/api';
+import { Spinner, AlertMsg } from '../common/UIComponents';
+import { FaCarWash } from 'react-icons/fa';
+import { FiPlus, FiEye, FiTrash2 } from 'react-icons/fi';
+
+/**
+ * TransaccionForm (Componente 10): formulario para registrar servicios.
+ * Es el componente más importante del módulo de operaciones.
+ */
+function TransaccionForm({ onTransaccionCreada }) {
+  const [clientes,      setClientes]      = useState([]);
+  const [lavadores,     setLavadores]     = useState([]);
+  const [fecha,         setFecha]         = useState(new Date().toISOString().split('T')[0]);
+  const [hora,          setHora]          = useState(new Date().toTimeString().slice(0, 5));
+  const [idCliente,     setIdCliente]     = useState('');
+  const [idLavador,     setIdLavador]     = useState('');
+  const [placaVehiculo, setPlacaVehiculo] = useState('');
+  const [nombreServicio,setNombreServicio]= useState('');
+  const [valorServicio, setValorServicio] = useState('');
+  const [errores,       setErrores]       = useState({});
+  const [loading,       setLoading]       = useState(false);
+  const [alerta,        setAlerta]        = useState({ visible: false, tipo: '', mensaje: '' });
+
+  // Cargar listas de clientes y lavadores para los selectores
+  useEffect(() => {
+    const cargarSelects = async () => {
+      try {
+        const [resC, resL] = await Promise.all([
+          clienteService.listar(), lavadorService.listar()
+        ]);
+        setClientes(resC.data.data  || []);
+        setLavadores(resL.data.data || []);
+      } catch { /* silencioso */ }
+    };
+    cargarSelects();
+  }, []);
+
+  // Calcular pago al lavador en tiempo real (40%)
+  const pagoLavador = lavadores.find(l => l.UniqueID === parseInt(idLavador));
+  const porcentaje  = pagoLavador?.Porcentaje || 40;
+  const calcPago    = valorServicio ? (parseFloat(valorServicio) * porcentaje / 100).toFixed(0) : 0;
+
+  // Servicios predefinidos del negocio
+  const SERVICIOS = [
+    'Lavado Normal', 'Lavado Completo', 'Brillado', 'Lavado de Motor',
+  ];
+
+  const validar = () => {
+    const err = {};
+    if (!idCliente)                   err.idCliente     = 'Selecciona un cliente.';
+    if (!idLavador)                   err.idLavador     = 'Selecciona un lavador.';
+    if (!placaVehiculo.trim())        err.placaVehiculo = 'La placa es obligatoria.';
+    if (!nombreServicio)              err.nombreServicio= 'Selecciona un servicio.';
+    if (!valorServicio || parseFloat(valorServicio) <= 0)
+      err.valorServicio = 'El valor debe ser mayor a 0.';
+    setErrores(err);
+    return Object.keys(err).length === 0;
+  };
+
+  const manejarEnvio = async (e) => {
+    e.preventDefault();
+    if (!validar()) return;
+    setLoading(true);
+    try {
+      await transaccionService.crear({
+        Fecha: fecha, Hora: hora + ':00',
+        IdCliente: parseInt(idCliente),
+        IdLavador: parseInt(idLavador),
+        PlacaVehiculo: placaVehiculo.toUpperCase(),
+        NombreServicio: nombreServicio,
+        ValorServicio: parseFloat(valorServicio),
+      });
+      setAlerta({ visible: true, tipo: 'success', mensaje: '¡Servicio registrado y factura generada exitosamente!' });
+      // Limpiar formulario
+      setIdCliente(''); setIdLavador(''); setPlacaVehiculo('');
+      setNombreServicio(''); setValorServicio(''); setErrores({});
+      onTransaccionCreada(); // actualizar la lista
+    } catch (err) {
+      const msg = err.response?.data?.mensaje || 'Error al registrar el servicio.';
+      setAlerta({ visible: true, tipo: 'error', mensaje: msg });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="card-primavera">
+      <h6 style={{ fontWeight: 700, marginBottom: 16, color: 'var(--primario-dark)' }}>
+        ➕ Registrar Servicio de Lavado
+      </h6>
+      <AlertMsg tipo={alerta.tipo} mensaje={alerta.mensaje} visible={alerta.visible} />
+      <form onSubmit={manejarEnvio} noValidate>
+        <div className="row g-3">
+          {/* Fecha y hora */}
+          <div className="col-md-3">
+            <label className="form-label-primavera">Fecha *</label>
+            <input type="date" className="form-control-primavera" value={fecha} onChange={e => setFecha(e.target.value)} />
+          </div>
+          <div className="col-md-3">
+            <label className="form-label-primavera">Hora *</label>
+            <input type="time" className="form-control-primavera" value={hora} onChange={e => setHora(e.target.value)} />
+          </div>
+          {/* Selectors */}
+          <div className="col-md-3">
+            <label className="form-label-primavera">Cliente *</label>
+            <select className={`form-control-primavera ${errores.idCliente ? 'error' : ''}`} value={idCliente} onChange={e => setIdCliente(e.target.value)}>
+              <option value="">-- Seleccionar --</option>
+              {clientes.map(c => <option key={c.UniqueID} value={c.UniqueID}>{c.Nombre} {c.Apellido}</option>)}
+            </select>
+            {errores.idCliente && <p className="form-error">{errores.idCliente}</p>}
+          </div>
+          <div className="col-md-3">
+            <label className="form-label-primavera">Lavador *</label>
+            <select className={`form-control-primavera ${errores.idLavador ? 'error' : ''}`} value={idLavador} onChange={e => setIdLavador(e.target.value)}>
+              <option value="">-- Seleccionar --</option>
+              {lavadores.map(l => <option key={l.UniqueID} value={l.UniqueID}>{l.Nombre} ({l.Porcentaje}%)</option>)}
+            </select>
+            {errores.idLavador && <p className="form-error">{errores.idLavador}</p>}
+          </div>
+          <div className="col-md-3">
+            <label className="form-label-primavera">Placa Vehículo *</label>
+            <input type="text" className={`form-control-primavera ${errores.placaVehiculo ? 'error' : ''}`}
+              value={placaVehiculo} onChange={e => setPlacaVehiculo(e.target.value.toUpperCase())}
+              placeholder="Ej: ABC123" maxLength={10} />
+            {errores.placaVehiculo && <p className="form-error">{errores.placaVehiculo}</p>}
+          </div>
+          <div className="col-md-3">
+            <label className="form-label-primavera">Tipo de Servicio *</label>
+            <select className={`form-control-primavera ${errores.nombreServicio ? 'error' : ''}`} value={nombreServicio} onChange={e => setNombreServicio(e.target.value)}>
+              <option value="">-- Seleccionar --</option>
+              {SERVICIOS.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            {errores.nombreServicio && <p className="form-error">{errores.nombreServicio}</p>}
+          </div>
+          <div className="col-md-3">
+            <label className="form-label-primavera">Valor del Servicio (COP) *</label>
+            <input type="number" className={`form-control-primavera ${errores.valorServicio ? 'error' : ''}`}
+              value={valorServicio} onChange={e => setValorServicio(e.target.value)}
+              placeholder="Ej: 25000" min="1" />
+            {errores.valorServicio && <p className="form-error">{errores.valorServicio}</p>}
+          </div>
+          {/* Cálculo del pago al lavador en tiempo real */}
+          {valorServicio > 0 && (
+            <div className="col-md-3">
+              <label className="form-label-primavera">Pago al lavador ({porcentaje}%)</label>
+              <div style={{ padding: '9px 12px', background: 'var(--acento-light)', borderRadius: 8, fontWeight: 700, color: 'var(--primario-dark)' }}>
+                ${parseInt(calcPago).toLocaleString('es-CO')}
+              </div>
+            </div>
+          )}
+        </div>
+        <button type="submit" className="btn-primavera" style={{ marginTop: 20 }} disabled={loading}>
+          {loading ? <><span className="spinner-border spinner-border-sm" /> Guardando...</> : <><FiPlus /> Registrar Servicio</>}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * TransaccionList (Componente 11): historial de servicios prestados.
+ * Muestra todas las transacciones ordenadas por fecha descendente.
+ */
+function TransaccionList() {
+  const [transacciones, setTransacciones] = useState([]);
+  const [loading,       setLoading]       = useState(true);
+  const [mostrarForm,   setMostrarForm]   = useState(false);
+  const [alerta,        setAlerta]        = useState({ visible: false, tipo: '', mensaje: '' });
+  const [facturaVista,  setFacturaVista]  = useState(null);
+
+  useEffect(() => { cargarTransacciones(); }, []);
+
+  const cargarTransacciones = async () => {
+    setLoading(true);
+    try {
+      const res = await transaccionService.listar();
+      setTransacciones(res.data.data || []);
+    } catch {
+      setAlerta({ visible: true, tipo: 'error', mensaje: 'Error al cargar el historial de servicios.' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const manejarEliminar = async (id) => {
+    if (!window.confirm('¿Deseas eliminar este servicio del historial?')) return;
+    try {
+      await transaccionService.eliminar(id);
+      setAlerta({ visible: true, tipo: 'success', mensaje: 'Servicio eliminado correctamente.' });
+      cargarTransacciones();
+    } catch {
+      setAlerta({ visible: true, tipo: 'error', mensaje: 'Error al eliminar el servicio.' });
+    }
+  };
+
+  const formatCOP = (v) =>
+    new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(v);
+
+  return (
+    <div className="fade-in">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+        <div className="page-title" style={{ marginBottom: 0 }}>
+          <FaCarWash /> Ingresos – Servicios
+        </div>
+        <button className="btn-primavera" onClick={() => setMostrarForm(!mostrarForm)}>
+          <FiPlus /> Nuevo Servicio
+        </button>
+      </div>
+
+      {mostrarForm && <TransaccionForm onTransaccionCreada={() => { cargarTransacciones(); setMostrarForm(false); }} />}
+
+      <AlertMsg tipo={alerta.tipo} mensaje={alerta.mensaje} visible={alerta.visible} />
+
+      {/* Ticket modal */}
+      {facturaVista && (
+        <FacturaTicket factura={facturaVista} onCerrar={() => setFacturaVista(null)} />
+      )}
+
+      {loading ? <Spinner mensaje="Cargando historial de servicios..." /> : (
+        <div className="card-primavera">
+          <p style={{ fontSize: '0.82rem', color: 'var(--texto-suave)', marginBottom: 12 }}>
+            Total servicios: <strong>{transacciones.length}</strong>
+          </p>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="tabla-primavera">
+              <thead>
+                <tr>
+                  <th>#</th><th>Fecha</th><th>Cliente</th>
+                  <th>Placa</th><th>Tipo Vehículo</th>
+                  <th>Servicio</th><th>Valor</th><th>Lavador</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transacciones.length === 0 ? (
+                  <tr><td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--texto-suave)' }}>No hay servicios registrados.</td></tr>
+                ) : transacciones.map((t, i) => (
+                  <tr key={t.UniqueID}>
+                    <td>{i + 1}</td>
+                    <td>{t.Fecha ? new Date(t.Fecha).toLocaleDateString('es-CO') : '—'}</td>
+                    <td><strong>{t.NombreCliente}</strong></td>
+                    <td><span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{t.PlacaVehiculo}</span></td>
+                    <td>{t.TipoVehiculo}</td>
+                    <td>{t.NombreServicio}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--exito)' }}>{formatCOP(t.ValorServicio)}</td>
+                    <td>{t.NombreLavador}</td>
+                    <td style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="btn-acento"
+                        style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                        onClick={() => setFacturaVista(t)}
+                        title="Ver factura"
+                      >
+                        <FiEye />
+                      </button>
+                      <button
+                        className="btn-peligro"
+                        style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                        onClick={() => manejarEliminar(t.UniqueID)}
+                        title="Eliminar"
+                      >
+                        <FiTrash2 />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default TransaccionList;

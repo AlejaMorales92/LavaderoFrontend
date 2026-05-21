@@ -1,0 +1,160 @@
+// ============================================================
+// Componente 06: Dashboard
+// Archivo: src/components/dashboard/Dashboard.jsx
+// Descripción: Pantalla principal tras el login.
+// Muestra indicadores del negocio: servicios del día,
+// ingresos, lavadores activos y accesos rápidos.
+// ============================================================
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { transaccionService, lavadorService } from '../../services/api';
+import { Spinner } from '../common/UIComponents';
+import {
+  MdPeople, MdDirectionsCar, MdAttachMoney,
+  MdReceipt, MdBarChart
+} from 'react-icons/md';
+import { FaCarWash } from 'react-icons/fa';
+
+function Dashboard() {
+  // ── Estado ─────────────────────────────────────────────────
+  const [totalServicios,   setTotalServicios]   = useState(0);
+  const [totalIngresos,    setTotalIngresos]    = useState(0);
+  const [lavadoresActivos, setLavadoresActivos] = useState(0);
+  const [loading,          setLoading]          = useState(true);
+
+  const { usuario } = useAuth();
+  const navigate    = useNavigate();
+
+  // ── Cargar datos al montar el componente ───────────────────
+  useEffect(() => {
+    const cargarResumen = async () => {
+      try {
+        // Obtener transacciones y lavadores en paralelo
+        const [resTransacciones, resLavadores] = await Promise.all([
+          transaccionService.listar(),
+          lavadorService.listar(),
+        ]);
+
+        const transacciones = resTransacciones.data.data || [];
+        const lavadores     = resLavadores.data.data     || [];
+
+        // Calcular indicadores
+        setTotalServicios(transacciones.length);
+        setLavadoresActivos(lavadores.length);
+
+        // Sumar el total de ingresos
+        const ingresos = transacciones.reduce(
+          (acc, t) => acc + parseFloat(t.ValorServicio || 0), 0
+        );
+        setTotalIngresos(ingresos);
+
+      } catch (err) {
+        console.error('Error al cargar dashboard:', err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    cargarResumen();
+  }, []);
+
+  // Formatear moneda colombiana
+  const formatCOP = (valor) =>
+    new Intl.NumberFormat('es-CO', {
+      style: 'currency', currency: 'COP', minimumFractionDigits: 0,
+    }).format(valor);
+
+  if (loading) return <Spinner mensaje="Cargando resumen del negocio..." />;
+
+  return (
+    <div className="fade-in">
+      {/* Título de la página */}
+      <div className="page-title">
+        <MdBarChart />
+        Dashboard
+      </div>
+      <p style={{ color: 'var(--texto-suave)', marginBottom: 24, fontSize: '0.9rem' }}>
+        Bienvenido, <strong>{usuario?.Nombre}</strong>. Aquí está el resumen del sistema.
+      </p>
+
+      {/* Tarjetas de estadísticas */}
+      <div className="row g-3 mb-4">
+        <div className="col-sm-6 col-xl-3">
+          <div className="card-stat stat-azul">
+            <div className="card-stat-icon"><MdReceipt /></div>
+            <div>
+              <h3>{totalServicios}</h3>
+              <p>Servicios Registrados</p>
+            </div>
+          </div>
+        </div>
+        <div className="col-sm-6 col-xl-3">
+          <div className="card-stat stat-verde">
+            <div className="card-stat-icon"><MdAttachMoney /></div>
+            <div>
+              <h3>{formatCOP(totalIngresos)}</h3>
+              <p>Total Ingresos</p>
+            </div>
+          </div>
+        </div>
+        <div className="col-sm-6 col-xl-3">
+          <div className="card-stat stat-naranja">
+            <div className="card-stat-icon"><MdDirectionsCar /></div>
+            <div>
+              <h3>{lavadoresActivos}</h3>
+              <p>Lavadores Activos</p>
+            </div>
+          </div>
+        </div>
+        <div className="col-sm-6 col-xl-3">
+          <div className="card-stat stat-acento">
+            <div className="card-stat-icon"><FaCarWash /></div>
+            <div>
+              <h3>40%</h3>
+              <p>Comisión Lavadores</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Accesos rápidos a módulos */}
+      <div className="card-primavera">
+        <h6 style={{ fontWeight: 700, marginBottom: 16, color: 'var(--primario-dark)' }}>
+          Accesos Rápidos
+        </h6>
+        <div className="row g-3">
+          {[
+            { label: 'Personal – Lavadores', icono: <MdDirectionsCar />, ruta: '/lavadores', color: 'var(--primario)' },
+            { label: 'Ingresos – Servicios',  icono: <FaCarWash />,      ruta: '/transacciones', color: '#198754' },
+            { label: 'Clientes',              icono: <MdPeople />,       ruta: '/clientes',  color: '#e85d04' },
+            { label: 'Estadísticas',          icono: <MdBarChart />,     ruta: '/informes',  color: '#0077b6' },
+          ].map((item) => (
+            <div key={item.ruta} className="col-6 col-md-3">
+              <button
+                onClick={() => navigate(item.ruta)}
+                style={{
+                  width: '100%', padding: '20px 10px',
+                  background: '#fff', border: `2px solid ${item.color}`,
+                  borderRadius: 12, cursor: 'pointer',
+                  display: 'flex', flexDirection: 'column',
+                  alignItems: 'center', gap: 8,
+                  transition: 'all 0.2s',
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = item.color + '18'}
+                onMouseLeave={e => e.currentTarget.style.background = '#fff'}
+              >
+                <span style={{ fontSize: '1.8rem', color: item.color }}>{item.icono}</span>
+                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--texto)' }}>
+                  {item.label}
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Dashboard;

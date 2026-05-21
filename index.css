@@ -1,0 +1,75 @@
+// ============================================================
+// Componente 04: Navbar
+// Archivo: src/components/common/Navbar.jsx
+// Descripción: Barra de navegación superior del sistema.
+// Muestra el nombre del negocio, el usuario activo,
+// su rol y el botón de cerrar sesión.
+// ============================================================
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { FiLogOut, FiMenu } from 'react-icons/fi';
+import { FaCarWash } from 'react-icons/fa';
+
+/**
+ * Navbar: barra superior fija de la aplicación.
+ * Consume el AuthContext para mostrar datos del usuario.
+ * @param {Function} onToggleSidebar - abre/cierra el sidebar en móvil
+ */
+function Navbar({ onToggleSidebar }) {
+  // Obtener datos del usuario y función logout del contexto
+  const { usuario, logout } = useAuth();
+  const navigate = useNavigate();
+
+  /**
+   * manejarLogout: cierra la sesión y redirige al login
+   */
+  const manejarLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  return (
+    <nav className="navbar-primavera">
+      {/* Botón de menú (solo visible en móvil) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <button
+          onClick={onToggleSidebar}
+          style={{ background: 'none', border: 'none', cursor: 'pointer',
+                   color: 'var(--primario)', fontSize: '1.3rem', display: 'none' }}
+          className="btn-menu-movil"
+          aria-label="Abrir menú"
+        >
+          <FiMenu />
+        </button>
+        {/* Nombre del negocio */}
+        <span className="navbar-titulo">
+          <FaCarWash style={{ marginRight: 8, color: 'var(--acento)' }} />
+          Multiservicios La Primavera
+        </span>
+      </div>
+
+      {/* Información del usuario activo */}
+      <div className="navbar-usuario">
+        {usuario && (
+          <>
+            <span style={{ fontSize: '0.88rem', color: 'var(--texto-suave)' }}>
+              {usuario.Nombre}
+            </span>
+            {/* Badge que muestra el rol del usuario */}
+            <span className="badge-rol">{usuario.TipoAcceso}</span>
+          </>
+        )}
+        {/* Botón cerrar sesión */}
+        <button
+          className="btn-peligro"
+          onClick={manejarLogout}
+          title="Cerrar sesión"
+        >
+          <FiLogOut /> Salir
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+export default Navbar;
